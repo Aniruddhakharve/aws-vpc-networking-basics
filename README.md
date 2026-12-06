@@ -4,13 +4,15 @@ A hands-on AWS networking project demonstrating the design, implementation, and 
 
 ---
 
-## 🏗️ Architecture
+## 🏗️ Foundational VPC + EC2 + ALB Lab Architecture
 
 ![AWS VPC, EC2 and Application Load Balancer Architecture](architecture/AWS-VPC-EC2-ALB-Architecture.png)
 
-### Architecture Overview
+### Foundational Architecture Overview
 
-The primary network is deployed in the **Asia Pacific (Mumbai) `ap-south-1`** AWS Region.
+This diagram and overview describe the project's **original foundational VPC, EC2, and Application Load Balancer lab**. Later sections document additional networking labs and extensions, including VPC Endpoints, VPC Flow Logs, VPC Peering, Transit Gateway, Network Load Balancer, and Gateway Load Balancer.
+
+The foundational network is deployed in the **Asia Pacific (Mumbai) `ap-south-1`** AWS Region.
 
 The architecture includes:
 
@@ -38,105 +40,11 @@ The private EC2 instance does not have a public IPv4 address and was accessed th
 
 The Application Load Balancer provides an internet-facing entry point and forwards HTTP traffic to healthy backend EC2 instances registered with the Target Group.
 
-### VPC Endpoint
+### Additional Networking Labs
 
-VPC Endpoints provide private connectivity between resources inside a VPC and supported AWS services without requiring traffic to use the public Internet.
+The foundational VPC architecture was extended through separate hands-on labs for VPC Endpoints, VPC Peering, Transit Gateway, Transit Gateway Cross-Region Peering, VPC Flow Logs, Network Load Balancer, and Gateway Load Balancer. Each extension is documented in its own lab section below and linked from the [Hands-On Labs](#-hands-on-labs) index.
 
-The VPC Endpoint lab used both Gateway and Interface Endpoint types.
-
-#### Gateway Endpoint
-
-The S3 Gateway Endpoint was associated with the public and private route tables.
-
-```text
-Private EC2
-     ↓
-Private Route Table
-     ↓
-S3 Prefix List
-     ↓
-S3 Gateway VPC Endpoint
-     ↓
-Amazon S3
-```
-
-The private EC2 successfully ran:
-
-```bash
-aws s3 ls
-```
-
-without requiring a NAT Gateway or Internet Gateway path for S3 connectivity.
-
-#### Interface Endpoints
-
-Interface Endpoints were created for:
-
-```text
-SSM
-SSMMessages
-STS
-```
-
-These endpoints use private network interfaces inside the VPC.
-
-The SSM and SSMMessages endpoints allowed the private EC2 to be accessed using Systems Manager Session Manager.
-
-The STS endpoint provided the private EC2 with a network path to STS for the AWS CLI identity test:
-
-```bash
-aws sts get-caller-identity
-```
-
-The EC2 used the IAM Role:
-
-```text
-EC2-S3-VPC-Endpoint-Role
-```
-
-instead of storing permanent AWS access keys on the instance.
-
-The IAM role contained:
-
-```text
-EC2-S3-ListBuckets-Policy
-AmazonSSMManagedInstanceCore
-```
-
-The final endpoint architecture was:
-
-```text
-VPC 31.0.0.0/16
-│
-├── Public Subnet
-│   └── Public EC2
-│
-└── Private Subnet
-    └── Private EC2
-        │
-        ├── S3 Gateway Endpoint
-        │      ↓
-        │      S3
-        │
-        ├── SSM Interface Endpoint
-        │      ↓
-        │      Systems Manager
-        │
-        ├── SSMMessages Interface Endpoint
-        │      ↓
-        │      Systems Manager
-        │
-        └── STS Interface Endpoint
-               ↓
-               STS
-```
-
-The negative test confirmed that the private EC2 could access S3 while general Internet connectivity remained unavailable.
-
-![AWS VPC Endpoint Architecture](architecture/AWS-VPC-Endpoint-Architecture.png)
-
-[View VPC Endpoint implementation →](docs/13-vpc-endpoint.md)
-
+For the full VPC Endpoint implementation, architecture, endpoint types, routing, validation, and screenshots, see [Lab 13 — VPC Endpoint](docs/13-vpc-endpoint.md).
 ---
 
 ### VPC Peering Extension
@@ -287,7 +195,7 @@ The lab used:
 - Public Subnet — `12.0.1.0/24`
 - Private Subnet — `12.0.2.0/24`
 - EC2 instance in the public subnet
-- EC2 network interface — `eni-0e16fa6936bb97b97`
+- EC2 network interface — `eni-<lab-specific-id>`
 - CloudWatch Log Group — `/vpc/flow-logs`
 - IAM Role — `VPCFlowLogs-CloudWatch-Role`
 - IAM Policy — `VPCFlowLogs-CloudWatch-Policy`
@@ -1045,7 +953,7 @@ Documentation:
 | Public Subnet | `12.0.1.0/24` |
 | Private Subnet | `12.0.2.0/24` |
 | EC2 | Public subnet |
-| ENI | `eni-0e16fa6936bb97b97` |
+| ENI | `eni-<lab-specific-id>` |
 | CloudWatch Log Group | `/vpc/flow-logs` |
 | IAM Role | `VPCFlowLogs-CloudWatch-Role` |
 | IAM Policy | `VPCFlowLogs-CloudWatch-Policy` |
@@ -1418,7 +1326,7 @@ Private Subnet
 The public EC2 network interface was:
 
 ```text
-eni-0e16fa6936bb97b97
+eni-<lab-specific-id>
 ```
 
 The CloudWatch Log Group was:
@@ -1486,12 +1394,12 @@ ping -c 4 google.com
 
 The resulting VPC Flow Log records were then inspected in CloudWatch Logs.
 
-### Observed Flow Log Record
+### Example Flow Log Record
 
-One observed record was:
+The following record is a sanitized example based on the lab output. The ENI identifier is represented by a placeholder because ENI IDs are specific to each deployment:
 
 ```text
-2 577267183903 eni-0e16fa6936bb97b97 212.73.148.29 12.0.1.18 45819 43073 6 1 52 1790621790 1790621816 REJECT OK
+2 577267183903 eni-<lab-specific-id> 212.73.148.29 12.0.1.18 45819 43073 6 1 52 1790621790 1790621816 REJECT OK
 ```
 
 Important fields from the record included:
@@ -1500,7 +1408,7 @@ Important fields from the record included:
 |---|---|
 | Version | `2` |
 | Account ID | `577267183903` |
-| ENI | `eni-0e16fa6936bb97b97` |
+| ENI | `eni-<lab-specific-id>` |
 | Source IP | `212.73.148.29` |
 | Destination IP | `12.0.1.18` |
 | Source Port | `45819` |
@@ -1519,13 +1427,7 @@ The Flow Log record itself does not establish which specific network or security
 
 ### ENI Correlation
 
-The ENI:
-
-```text
-eni-0e16fa6936bb97b97
-```
-
-was correlated with the EC2 instance used during the lab.
+The actual ENI ID was correlated with the EC2 instance used during the lab. That identifier is environment-specific and is intentionally not included in this README. To perform the same correlation in your own account, use the ENI value in your Flow Log record and look it up under EC2 network interfaces.
 
 This demonstrates an important troubleshooting technique:
 
