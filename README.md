@@ -1,6 +1,6 @@
 # AWS VPC Networking Fundamentals
 
-A hands-on AWS networking project demonstrating the design, implementation, and validation of core Amazon VPC networking concepts, including public and private subnets, Internet Gateway, route tables, NAT Gateway, EC2, Security Groups, EC2 User Data, Application Load Balancer, Network Load Balancer, Target Groups, VPC Peering, AWS Transit Gateway, Transit Gateway Cross-Region Peering, VPC Endpoints, and VPC Flow Logs.
+A hands-on AWS networking project demonstrating the design, implementation, and validation of core Amazon VPC networking concepts, including public and private subnets, Internet Gateway, route tables, NAT Gateway, EC2, Security Groups, EC2 User Data, Application Load Balancer, Network Load Balancer, Target Groups, VPC Peering, AWS Transit Gateway, Transit Gateway Cross-Region Peering, VPC Endpoints, VPC Flow Logs, and AWS Gateway Load Balancer (GWLB) with a separate security VPC and Linux inspection appliance.
 
 ---
 
@@ -364,6 +364,52 @@ The final NLB architecture was:
 
 [View Network Load Balancer implementation →](docs/15-network-load-balancer.md)
 
+### Gateway Load Balancer Extension
+
+A separate **AWS Gateway Load Balancer (GWLB)** lab was implemented using two dedicated VPCs in the Mumbai Region. The application VPC contains a private EC2 instance, while the security VPC hosts the GWLB and a private Linux appliance running the AWS GWLB Tunnel Handler (`gwlbtun`).
+
+The two VPCs are connected through a **Gateway Load Balancer Endpoint (GWLBe)** and a **PrivateLink endpoint service**. No VPC Peering connection is used.
+
+The lab uses:
+
+- Application VPC — `10.10.0.0/16`
+- Security VPC — `10.20.0.0/16`
+- Region — `ap-south-1`
+- Availability Zone — `ap-south-1a`
+- Application EC2 — `app_ec2` in `app_private_subnet`
+- Security appliance — `security_appliance_ec2` in `security_private_subnet`
+- Gateway Load Balancer — `security_gwlb`
+- Target Group — `security_gwlb_target_group`
+- Endpoint Service — `security_endpoint_service`
+- Consumer Endpoint — `app_gwlb_endpoint`
+- GENEVE traffic — UDP `6081`
+- Appliance health check — TCP `80`
+- Tunnel handler — AWS `gwlbtun` v3.3
+
+The application route tables steer both outbound traffic and return traffic through the GWLB inspection path. The return route `10.10.2.0/24 → app_gwlb_endpoint` in `app_public_rt` is especially important because it is more specific than the VPC local route.
+
+#### GWLB Architecture
+
+![AWS Gateway Load Balancer Architecture](architecture/AWS-VPC-Gateway-Load-Balancer-Architecture.png)
+
+#### Outbound and Return Packet Flow
+
+![AWS GWLB Outbound and Return Packet Flow](architecture/AWS-GWLB-Outbound-and-Return-Packet-Flow.png)
+
+The appliance receives GENEVE packets on `ens5`. `gwlbtun` decapsulates the original packets onto the GWI interface, and a Linux `tc` pass-through rule redirects them toward GWO so the handler can return the traffic through GWLB.
+
+The completed lab validated:
+
+- GENEVE packets on the appliance interface.
+- Decapsulated packets on GWI and returned packets on GWO.
+- Successful outbound HTTPS from the application EC2 (`HTTP/2 200`).
+- Return traffic passing through the appliance.
+- A temporary Linux `tc` filter dropping selected TCP/443 traffic from the application EC2; removing the filter restored HTTPS connectivity.
+
+This is a **single-AZ learning lab with one appliance**. The pass-through path and temporary packet-drop test demonstrate packet handling and basic filtering; they do not make the Ubuntu appliance a full production firewall or provide multi-AZ high availability.
+
+[View Gateway Load Balancer implementation →](docs/16-gateway-load-balancer.md)
+
 ---
 
 ## 🎯 Project Objectives
@@ -407,6 +453,15 @@ The objective of this project is to gain hands-on experience with:
 - ALB DNS names
 - Backend response validation
 - Network Load Balancers
+- Gateway Load Balancers (GWLB)
+- Gateway Load Balancer Endpoints (GWLBe)
+- AWS PrivateLink endpoint services
+- GENEVE encapsulation and UDP port `6081`
+- GWLB appliance health checks
+- Linux GWLB Tunnel Handler (`gwlbtun`)
+- GWI and GWO tunnel interfaces
+- Linux Traffic Control (`tc`) pass-through and packet filtering
+- Outbound and return-path inspection routing
 - NLB listeners
 - NLB target groups
 - TCP load balancing
@@ -627,6 +682,23 @@ This project covers the following AWS networking topics:
 - `ACCEPT` and `REJECT`
 - Network troubleshooting
 
+### 16. Gateway Load Balancer
+
+- Gateway Load Balancer concepts and use cases
+- Consumer VPC and provider/security VPC design
+- Gateway Load Balancer Endpoint (GWLBe)
+- PrivateLink endpoint service and endpoint acceptance
+- GENEVE encapsulation over UDP `6081`
+- GWLB target groups and TCP `80` health checks
+- AWS GWLB Tunnel Handler (`gwlbtun`) v3.3
+- Dynamic GWI and GWO tunnel interfaces
+- Linux `tc` ingress pass-through
+- Outbound and return traffic inspection
+- Longest-prefix matching for the return route
+- Packet capture using `tcpdump`
+- HTTPS connectivity validation using `curl`
+- Temporary TCP/443 packet-drop test using `tc`
+
 ---
 
 ## 🗂️ Repository Structure
@@ -642,7 +714,9 @@ aws-vpc-networking-basics/
 │   ├── AWS-VPC-Transit-Gateway-Architecture.png
 │   ├── AWS-VPC-Transit-Gateway-Cross-Region-Peering-Architecture.png
 │   ├── AWS-VPC-Endpoint-Architecture.png
-│   └── AWS-VPC-Network-Load-Balancer-Architecture.png
+│   ├── AWS-VPC-Network-Load-Balancer-Architecture.png
+│   ├── AWS-VPC-Gateway-Load-Balancer-Architecture.png
+│   └── AWS-GWLB-Outbound-and-Return-Packet-Flow.png
 │
 ├── docs/
 │   ├── 01-vpc.md
@@ -659,7 +733,8 @@ aws-vpc-networking-basics/
 │   ├── 12-transit-gateway-cross-region-peering.md
 │   ├── 13-vpc-endpoint.md
 │   ├── 14-vpc-flow-logs.md
-│   └── 15-network-load-balancer.md
+│   ├── 15-network-load-balancer.md
+│   └── 16-gateway-load-balancer.md
 │
 ├── screenshots/
 │   ├── 01-vpc-created.png
@@ -739,7 +814,30 @@ aws-vpc-networking-basics/
 │   ├── 220-nlb-provisioning.png
 │   ├── 221-nlb-active.png
 │   ├── 222-nlb-first-request.png
-│   └── 223-nlb-second-backend-response.png
+│   ├── 223-nlb-second-backend-response.png
+│   ├── 224-application_vpc_created.png
+│   ├── 225-security_vpc_created.png
+│   ├── 226-application_vpc_subnets.png
+│   ├── 227-security_vpc_subnets.png
+│   ├── 228-application_route_tables_associations.png
+│   ├── 229-security_route_tables_associations.png
+│   ├── 230-application_nat_gateway_available.png
+│   ├── 231-security_nat_gateway_available.png
+│   ├── 232-app_ssm_endpoints_available.png
+│   ├── 233-security_ssm_endpoints_available.png
+│   ├── 234-private_ec2_instances_ssm_managed.png
+│   ├── 235-security_appliance_gwlbtun_healthy.png
+│   ├── 236-security_gwlb_target_healthy.png
+│   ├── 237-security_gwlb_active_listener.png
+│   ├── 238-security_endpoint_service_available.png
+│   ├── 239-app_gwlb_endpoint_accepted.png
+│   ├── 240-final_application_route_tables.png
+│   ├── 241-gwlb_geneve_outer_packets.png
+│   ├── 242-gwlb_gwi_decapsulated_packets.png
+│   ├── 243-gwlb_gwo_reencapsulated_packets.png
+│   ├── 244-app_ec2_outbound_https_success.png
+│   ├── 245-gwlb_return_path_verified.png
+│   └── 246-security_appliance_firewall_block_test.png
 │
 └── README.md
 ```
@@ -876,6 +974,14 @@ Documentation:
 
 [15 — Network Load Balancer](docs/15-network-load-balancer.md)
 
+### Lab 16 — Gateway Load Balancer
+
+Built a two-VPC GWLB inspection architecture using PrivateLink, a GWLBe, GENEVE, and a Linux appliance running `gwlbtun`. Validated outbound and return HTTPS traffic and demonstrated temporary TCP/443 packet filtering with Linux `tc`.
+
+Documentation:
+
+[16 — Gateway Load Balancer](docs/16-gateway-load-balancer.md)
+
 ---
 
 ## 🌐 Network Configuration
@@ -963,6 +1069,35 @@ Documentation:
 | Network Load Balancer | `NLB-Lab` |
 | Scheme | Internet-facing |
 | Listener | `TCP :80` |
+
+### Gateway Load Balancer Lab
+
+| Resource | Configuration |
+|---|---|
+| Region | `ap-south-1` |
+| Availability Zone | `ap-south-1a` |
+| Application VPC | `application_vpc` — `10.10.0.0/16` |
+| Application public subnet | `10.10.1.0/24` |
+| Application private subnet | `10.10.2.0/24` |
+| Application GWLBe subnet | `10.10.3.0/24` |
+| Security VPC | `security_vpc` — `10.20.0.0/16` |
+| Security public subnet | `10.20.1.0/24` |
+| Security appliance subnet | `10.20.2.0/24` |
+| Security GWLB subnet | `10.20.3.0/24` |
+| Application EC2 | `app_ec2` — Ubuntu 24.04 LTS, `t3.micro`, private |
+| Security appliance EC2 | `security_appliance_ec2` — Ubuntu 24.04 LTS, `t3.small`, private |
+| GWLB | `security_gwlb` |
+| Target group | `security_gwlb_target_group` — GENEVE UDP `6081` |
+| Target health check | TCP `80` |
+| Endpoint service | `security_endpoint_service` |
+| Consumer endpoint | `app_gwlb_endpoint` |
+| Tunnel handler | AWS `gwlbtun` v3.3 |
+| Application NAT Gateway | `app_nat_gateway` |
+| Security NAT Gateway | `security_nat_gateway` — appliance management/package egress |
+| Application outbound route | `0.0.0.0/0 → app_gwlb_endpoint` in `app_private_rt` |
+| Endpoint subnet egress route | `0.0.0.0/0 → app_nat_gateway` in `app_private_gwlbe_rt` |
+| Return inspection route | `10.10.2.0/24 → app_gwlb_endpoint` in `app_public_rt` |
+| Validation | GENEVE/GWI/GWO captures, HTTPS `HTTP/2 200`, return-path verification, temporary `tc` drop test |
 
 ---
 
@@ -1514,7 +1649,7 @@ The Network Load Balancer lab included the following validation screenshots.
 
 ## 📖 Detailed Implementation
 
-The complete hands-on implementation is divided into 15 documentation sections.
+The complete hands-on implementation is divided into 16 documentation sections.
 
 ### 1. VPC
 
@@ -1575,6 +1710,10 @@ The complete hands-on implementation is divided into 15 documentation sections.
 ### 15. Network Load Balancer
 
 [Read the Network Load Balancer implementation →](docs/15-network-load-balancer.md)
+
+### 16. Gateway Load Balancer
+
+[Read the Gateway Load Balancer implementation →](docs/16-gateway-load-balancer.md)
 
 ---
 
@@ -1652,6 +1791,23 @@ The NLB lab was validated by:
 - Verifying the NLB listener on TCP port `80`
 - Accessing the NLB DNS endpoint
 - Confirming backend responses through the NLB
+
+### Gateway Load Balancer Validation
+
+The GWLB lab was validated by:
+
+- Confirming both VPCs, six subnets, route tables, and NAT Gateways were available
+- Confirming both private EC2 instances were managed through Systems Manager
+- Verifying `gwlbtun` v3.3 was running on the security appliance
+- Confirming the GWLB target was `Healthy` and the listener was active
+- Confirming the endpoint service was available and the consumer GWLBe connection was accepted
+- Capturing outer GENEVE packets on `ens5` with `tcpdump`
+- Capturing decapsulated traffic on GWI and pass-through traffic on GWO
+- Confirming application HTTPS returned `HTTP/2 200`
+- Verifying return packets traversed both GWI and GWO
+- Adding a temporary `tc` flower rule to drop TCP/443 traffic from `10.10.2.248`
+- Confirming the drop counter increased and HTTPS timed out while the rule was installed
+- Removing the temporary rule and confirming HTTPS connectivity returned
 
 ---
 
@@ -1996,8 +2152,16 @@ Resources created throughout this project include:
 - VPC Flow Log
 - CloudWatch Log Group used for VPC Flow Logs
 - IAM role and policy created for the VPC Flow Logs lab
+- Application and security VPCs created for the GWLB lab
+- Six GWLB lab subnets and custom route tables
+- Two GWLB lab NAT Gateways and Elastic IPs
+- GWLB and its target group
+- GWLB endpoint service and consumer GWLBe
+- Four SSM interface endpoints created for the GWLB lab
+- Application and security appliance EC2 instances
+- IAM roles and security groups created for the GWLB lab
 
-NAT Gateway, public IPv4 resources, EC2 instances, Transit Gateway resources, and other running AWS resources can incur charges, so temporary lab resources should not be left running unnecessarily.
+NAT Gateway, public IPv4 resources, EC2 instances, Transit Gateway resources, GWLB, GWLBe, interface endpoints, and other running AWS resources can incur charges, so temporary lab resources should not be left running unnecessarily.
 
 ---
 
@@ -2024,6 +2188,8 @@ The Transit Gateway Cross-Region Peering configuration is also intended for lear
 The VPC Endpoint configuration is also intended for learning and demonstration purposes. The lab uses an S3 Gateway Endpoint and Interface Endpoints for SSM, SSMMessages, and STS to demonstrate private AWS service connectivity from a private EC2 instance.
 
 The VPC Flow Logs configuration is also intended for learning and demonstration purposes. The lab sends VPC Flow Log records to CloudWatch Logs using an IAM role and policy configured for the Flow Logs service.
+
+The Gateway Load Balancer configuration is also a learning lab. It uses two dedicated VPCs in one Availability Zone, one Linux appliance, a GWLBe, and a PrivateLink endpoint service. The appliance's `gwlbtun` and `tc` rules demonstrate GENEVE decapsulation, packet pass-through, and a temporary packet-drop policy; this should not be treated as a production firewall or a highly available multi-AZ design.
 
 The private EC2 in the VPC Endpoint lab was intentionally configured without a NAT Gateway route. S3 access succeeded through the S3 Gateway Endpoint, while the general Internet connectivity test timed out.
 
