@@ -172,49 +172,26 @@ Name: `waf-app-sg`
 
 Inbound:
 
-| Protocol | Port | Source |
-|---|---|---|
-| TCP | 80 | `waf-alb-sg` |
+| Protocol | Port | Source | Purpose |
+|---|---|---|---|
+| TCP | 80 | `waf-alb-sg` | Allow HTTP traffic from ALB to Apache |
 
 Outbound:
 
-- HTTPS TCP 443 to the SSM endpoint Security Group.
-- Only the additional outbound access required for the temporary Apache installation method.
+| Protocol | Port | Destination | When | Purpose |
+|---|---|---|---|---|
+| TCP | 443 | `waf-ssm-endpoint-sg` | Permanent during lab | SSM Agent communication with SSM interface endpoints |
+| TCP | 80 | `0.0.0.0/0` | Temporary | HTTP package downloads through NAT Gateway |
+| TCP | 443 | `0.0.0.0/0` | Temporary | HTTPS package downloads through NAT Gateway |
 
-Do not permit inbound SSH from the Internet.
+**Important:**
 
-### 4.3 SSM Endpoint Security Group
-
-Name: `waf-ssm-endpoint-sg`
-
-Inbound:
-
-| Protocol | Port | Source |
-|---|---|---|
-| TCP | 443 | `waf-app-sg` |
-
-### Security Group Chaining
-
-The intended access relationship is:
-
-```text
-Internet
-   |
-   v
-waf-alb-sg
-   |
-   v
-waf-app-sg
-   |
-   v
-Apache backend
-```
-
-The backend accepts HTTP traffic only from the ALB Security Group.
-
-The backend also needs HTTPS connectivity to the SSM interface endpoints for management.
-
-Validate outbound rules and return traffic behavior before proceeding.
+- Temporary outbound TCP 80 and TCP 443 rules are required for Apache package installation.
+- Remove these two temporary Internet-bound outbound rules after Apache is installed and verified on both instances.
+- Retain outbound TCP 443 to `waf-ssm-endpoint-sg`.
+- Do not add inbound TCP 443 to `waf-app-sg` for SSM. The SSM Agent initiates outbound HTTPS connections.
+- Security Groups are stateful, so response traffic for permitted connections is automatically allowed.
+- Do not permit inbound SSH from the Internet.
 
 ---
 
@@ -347,12 +324,23 @@ Check whether `com.amazonaws.ap-south-1.ec2messages` is required for the selecte
 
 Requirements:
 
-- [ ] Private DNS enabled where supported and appropriate.
-- [ ] Endpoint Security Group permits inbound TCP 443 from `waf-app-sg`.
-- [ ] Backend Security Group permits required outbound TCP 443.
-- [ ] Endpoint subnets and Availability Zone coverage are reviewed.
-- [ ] EC2 IAM role is attached.
-- [ ] SSM Agent is installed and running.
+- [ ] Create the `ssm` and `ssmmessages` interface endpoints in `ap-south-1`.
+- [ ] Check whether `ec2messages` is required for the selected SSM Agent version and current regional support.
+- [ ] Enable Private DNS for the endpoints.
+- [ ] Attach `waf-ssm-endpoint-sg` to the endpoint network interfaces.
+- [ ] Endpoint Security Group inbound: TCP 443 from `waf-app-sg`.
+- [ ] Backend Security Group outbound: TCP 443 to `waf-ssm-endpoint-sg`.
+- [ ] No inbound TCP 443 rule is required on `waf-app-sg` for SSM.
+- [ ] Review endpoint subnet placement and Availability Zone coverage.
+- [ ] Attach the EC2 IAM instance profile with required Systems Manager permissions.
+- [ ] Verify that the selected Ubuntu AMI has a running, supported SSM Agent.
+- [ ] Verify VPC DNS support and DNS hostnames are enabled.
+
+SSM Agent initiates HTTPS connections to the interface endpoints. The endpoint Security Group must allow inbound TCP 443 from the managed instances.
+
+Security Groups are stateful, so response traffic is automatically allowed.
+
+Validate current AWS documentation for endpoint requirements before creating them.
 
 Validate current AWS documentation for endpoint requirements before creating them.
 
@@ -435,30 +423,30 @@ Removal sequence:
 2. Confirm Apache is enabled and running on both instances.
 3. Confirm local HTTP responses work on both instances.
 4. Confirm SSM Session Manager still works through the interface endpoints.
-5. Remove the `0.0.0.0/0` route pointing to the NAT Gateway from the private route table.
-6. Confirm the private route table contains only the VPC local route.
-7. Delete the NAT Gateway.
-8. Wait until the NAT Gateway deletion is complete.
-9. Release its Elastic IP after confirming it is no longer associated or needed.
-10. Verify that both instances remain manageable through SSM.
-11. Verify that Apache continues responding locally.
+5. Remove temporary outbound TCP 80 and TCP 443 Internet egress rules from `waf-app-sg`.
+6. Retain outbound TCP 443 to `waf-ssm-endpoint-sg`.
+7. Verify SSM Session Manager still works after removing the temporary package-installation egress rules.
+8. Remove the `0.0.0.0/0` route pointing to the NAT Gateway from the private route table.
+9. Confirm the private route table contains only the VPC local route.
+10. Delete the NAT Gateway.
+11. Wait until NAT Gateway deletion is complete.
+12. Release its Elastic IP after confirming it is no longer associated or needed.
+13. Verify that both instances remain manageable through SSM.
+14. Verify that Apache continues responding locally.
 
 **Expected final state:**
 
-```text
 Private Route Table
 
-Destination       Target
-10.30.0.0/16      local
-```
+| Destination | Target |
+|---|---|
+| `10.30.0.0/16` | local |
 
 There must be no default Internet route through NAT after this phase.
 
 The SSM interface endpoints remain in place.
 
 Do not delete the SSM endpoints when removing NAT.
-
-This is a mandatory checkpoint, not an optional cleanup task.
 
 ## Phase 8 — Create the Application Load Balancer Target Group
 
@@ -894,5 +882,23 @@ Whenever continuing the project:
 | Full WAF Logging | Initially disabled |
 | Monitoring | CloudWatch metrics and sampled requests |
 | HTTPS/TLS | Outside lab scope |
+
+### Runbook Lifecycle
+
+This runbook is a temporary implementation guide.
+
+Keep it in the repository throughout planning, deployment, validation, troubleshooting, and cleanup.
+
+After:
+
+1. The lab is fully completed.
+2. Final lab documentation is committed.
+3. Screenshots and evidence are saved.
+4. All AWS resources are cleaned up.
+5. The user confirms completion.
+
+Delete this runbook from the repository.
+
+Do not delete it before these conditions are met.
 
 **Final instruction:** Follow the approved design unless the user explicitly requests a change. Verify current AWS service behavior rather than relying on memory. Never fabricate test results, resource states, or successful deployment claims.
