@@ -342,8 +342,6 @@ Security Groups are stateful, so response traffic is automatically allowed.
 
 Validate current AWS documentation for endpoint requirements before creating them.
 
-Validate current AWS documentation for endpoint requirements before creating them.
-
 ## Phase 6 — Create Two Private Backend EC2 Instances
 
 Create two backend instances:
@@ -382,11 +380,12 @@ On each instance:
 1. Verify SSM connectivity.
 2. Check operating system details.
 3. Verify outbound package repository connectivity.
-4. Update package indexes.
-5. Install Apache.
-6. Enable and start Apache.
-7. Verify Apache service status.
-8. Verify the local HTTP response.
+4. Confirm temporary outbound TCP 80 and TCP 443 rules exist on `waf-app-sg` and the private default route points to the available NAT Gateway.
+5. Update package indexes.
+6. Install Apache.
+7. Enable and start Apache.
+8. Verify Apache service status.
+9. Verify the local HTTP response.
 
 Use unique response content:
 
