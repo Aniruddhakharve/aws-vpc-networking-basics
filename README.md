@@ -391,7 +391,6 @@ The objective of this project is to gain hands-on experience with:
 - Load balancing across multiple EC2 instances
 - ALB DNS names
 - Backend response validation
-- AWS WAF Protection Packs (web ACLs) and Regional ALB association
 - Regional AWS WAF association with an Application Load Balancer
 - IPv4 IP sets and `/32` source-IP matching
 - Custom WAF rules with Block and Count actions
