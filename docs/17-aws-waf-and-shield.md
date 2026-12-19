@@ -33,7 +33,7 @@ Private Subnet A              Private Subnet B
 Apache :80                    Apache :80
 ```
 
-The WAF protection pack is associated with the ALB. The backend EC2 instances have no public IPv4 addresses and accept application HTTP traffic only from the ALB Security Group.
+The WAF protection pack is associated with the ALB. AWS WAF is not a separately deployed network appliance or an additional subnet/network hop; the flow above represents logical request inspection. The backend EC2 instances have no public IPv4 addresses and accept application HTTP traffic only from the ALB Security Group.
 
 ---
 
@@ -135,6 +135,8 @@ AWS WAF Protection Pack
 ```
 
 AWS WAF helps filter requests before they reach the application. The ALB continues to provide the application entry point and distribute allowed requests across healthy targets.
+
+**Architecture note:** AWS WAF is associated with the ALB; it is not a separately deployed network appliance, a subnet, or an additional network hop. The diagrams in this document show the logical request-inspection sequence, not a physical network topology.
 
 ---
 
@@ -469,8 +471,10 @@ flowchart TB
 
     IGW -->|Internet path via public subnet routing| ALBA
     IGW -->|Internet path via public subnet routing| ALBB
-    BackendA -->|VPC-local traffic| ALBA
-    BackendB -->|VPC-local traffic| ALBB
+    ALBA -->|VPC-local traffic to healthy targets| BackendA
+    ALBA -->|VPC-local traffic to healthy targets| BackendB
+    ALBB -->|VPC-local traffic to healthy targets| BackendA
+    ALBB -->|VPC-local traffic to healthy targets| BackendB
     BackendA -. temporary default route during package install .-> NATA
     BackendB -. temporary default route during package install .-> NATA
     NATA -->|Public subnet default route to IGW| IGW
@@ -515,7 +519,7 @@ Create the four subnets in the same VPC:
 | Private Subnet A | `10.30.11.0/24` | `ap-south-1a` | Private |
 | Private Subnet B | `10.30.12.0/24` | `ap-south-1b` | Private |
 
-Enable auto-assign public IPv4 only where appropriate for the public-subnet design. The backend EC2 instances themselves must have public IP assignment disabled.
+A subnet is considered public because its associated route table has a route to an Internet Gateway; the subnet's auto-assign public IPv4 setting is a separate option. This lab does not require enabling auto-assign public IPv4 for the ALB or NAT Gateway. Keep public IP assignment disabled when launching the backend EC2 instances.
 
 ### 8.2 Create the Internet Gateway and public route table
 
