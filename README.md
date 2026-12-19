@@ -1,6 +1,6 @@
 # AWS VPC Networking Fundamentals
 
-A hands-on AWS networking project demonstrating the design, implementation, and validation of core Amazon VPC networking concepts, including public and private subnets, Internet Gateway, route tables, NAT Gateway, EC2, Security Groups, EC2 User Data, Application Load Balancer, Network Load Balancer, Target Groups, VPC Peering, AWS Transit Gateway, Transit Gateway Cross-Region Peering, VPC Endpoints, VPC Flow Logs, and AWS Gateway Load Balancer (GWLB) with a separate security VPC and Linux inspection appliance.
+A hands-on AWS networking project demonstrating the design, implementation, and validation of Amazon VPC networking and security concepts, including public and private subnets, Internet Gateway, route tables, NAT Gateway, EC2, Security Groups, EC2 User Data, Application Load Balancers, Network Load Balancers, Target Groups, AWS WAF and Shield, VPC Peering, AWS Transit Gateway, Transit Gateway Cross-Region Peering, VPC Endpoints, VPC Flow Logs, and AWS Gateway Load Balancer (GWLB) with a separate security VPC and Linux inspection appliance.
 
 ---
 
@@ -10,7 +10,7 @@ A hands-on AWS networking project demonstrating the design, implementation, and 
 
 ### Foundational Architecture Overview
 
-This diagram and overview describe the project's **original foundational VPC, EC2, and Application Load Balancer lab**. Later sections document additional networking labs and extensions, including VPC Endpoints, VPC Flow Logs, VPC Peering, Transit Gateway, Network Load Balancer, and Gateway Load Balancer.
+This diagram and overview describe the project's **original foundational VPC, EC2, and Application Load Balancer lab**. Later sections document additional networking labs and extensions, including VPC Endpoints, VPC Flow Logs, VPC Peering, Transit Gateway, Network Load Balancer, Gateway Load Balancer, and AWS WAF and Shield.
 
 The foundational network is deployed in the **Asia Pacific (Mumbai) `ap-south-1`** AWS Region.
 
@@ -29,7 +29,6 @@ The architecture includes:
 - EC2 User Data
 - Apache web servers
 - One internet-facing Application Load Balancer
-- One internet-facing Network Load Balancer
 - Target Groups
 
 The public subnet uses a default route to the Internet Gateway.
@@ -42,7 +41,7 @@ The Application Load Balancer provides an internet-facing entry point and forwar
 
 ### Additional Networking Labs
 
-The foundational VPC architecture was extended through separate hands-on labs for VPC Endpoints, VPC Peering, Transit Gateway, Transit Gateway Cross-Region Peering, VPC Flow Logs, Network Load Balancer, and Gateway Load Balancer. Each extension is documented in its own lab section below and linked from the [Hands-On Labs](#-hands-on-labs) index.
+The foundational VPC architecture was extended through separate hands-on labs for VPC Endpoints, VPC Peering, Transit Gateway, Transit Gateway Cross-Region Peering, VPC Flow Logs, Network Load Balancer, Gateway Load Balancer, and AWS WAF and Shield. Each extension is documented in its own lab section below and linked from the [Hands-On Labs](#-hands-on-labs) index.
 
 For the full VPC Endpoint implementation, architecture, endpoint types, routing, validation, and screenshots, see [Lab 13 — VPC Endpoint](docs/13-vpc-endpoint.md).
 ---
@@ -318,6 +317,38 @@ This is a **single-AZ learning lab with one appliance**. The pass-through path a
 
 [View Gateway Load Balancer implementation →](docs/16-gateway-load-balancer.md)
 
+### AWS WAF and Shield Extension
+
+A separate **AWS WAF and Shield** lab was implemented in the Mumbai Region (`ap-south-1`). It uses a dedicated VPC with an internet-facing, Multi-AZ Application Load Balancer and two private Ubuntu EC2 backend servers.
+
+The lab uses:
+
+- VPC — `waf-lab-vpc` (`10.30.0.0/16`)
+- Availability Zones — `ap-south-1a` and `ap-south-1b`
+- Public subnets — `10.30.1.0/24` and `10.30.2.0/24`
+- Private subnets — `10.30.11.0/24` and `10.30.12.0/24`
+- Internet Gateway — `waf-lab-igw`
+- Public route table — `waf-public-rt`
+- Final private route table — `waf-private-rt` (VPC local route only)
+- Application Load Balancer — `waf-lab-alb` (internet-facing, IPv4, HTTP :80)
+- Target Group — `waf-backend-tg` (HTTP :80, health check `/`, success code `200`)
+- Private backends — `waf-backend-a` and `waf-backend-b` (Ubuntu 24.04 LTS, `t3.micro`, Apache :80)
+- Regional AWS WAF Protection Pack — `waf-networking-lab-protection`
+- Regional IPv4 IP set — `waf-lab-ip-set`
+- Custom IP rule — `waf-lab-ip-block-rule` (final action: Block)
+- AWS Managed Core Rule Set — individual rule actions overridden to Count
+- SSM and SSMMessages Interface VPC Endpoints for private EC2 management
+
+The WAF Protection Pack is **associated with the ALB**. It is not a separately deployed network appliance or an additional network hop. The custom IP rule was tested in Block mode (HTTP `403 Forbidden`), changed to Count mode to verify that backend access returned, and then restored to Block.
+
+Both private backends were managed through AWS Systems Manager Session Manager without public IPv4 addresses or inbound SSH. The two SSM interface endpoint services were deployed in both private subnets, giving four endpoint ENIs across the two Availability Zones.
+
+A NAT Gateway and Elastic IP were used temporarily for Apache package installation, then deleted and released. They are not part of the final architecture. AWS Shield Standard is automatically available; Shield Advanced was not subscribed to or separately configured in this lab.
+
+![AWS WAF and Shield Lab Complete Infrastructure Architecture](architecture/AWS-WAF-and-Shield-Architecture.png)
+
+[View AWS WAF and Shield implementation →](docs/17-aws-waf-and-shield.md)
+
 ---
 
 ## 🎯 Project Objectives
@@ -360,6 +391,13 @@ The objective of this project is to gain hands-on experience with:
 - Load balancing across multiple EC2 instances
 - ALB DNS names
 - Backend response validation
+- AWS WAF Protection Packs (web ACLs) and Regional ALB association
+- Regional AWS WAF association with an Application Load Balancer
+- IPv4 IP sets and `/32` source-IP matching
+- Custom WAF rules with Block and Count actions
+- AWS Managed Core Rule Set with rule actions overridden to Count
+- HTTP `403 Forbidden` validation for blocked requests
+- AWS Shield Standard vs. Shield Advanced
 - Network Load Balancers
 - Gateway Load Balancers (GWLB)
 - Gateway Load Balancer Endpoints (GWLBe)
@@ -607,6 +645,22 @@ This project covers the following AWS networking topics:
 - HTTPS connectivity validation using `curl`
 - Temporary TCP/443 packet-drop test using `tc`
 
+### 17. AWS WAF and Shield
+
+- AWS WAF Protection Packs (web ACLs)
+- Regional web ACL scope and ALB association
+- AWS WAF request inspection and rule evaluation
+- IPv4 IP sets and `/32` source-IP matching
+- Custom IP-based WAF rules
+- Block and Count rule actions
+- HTTP `403 Forbidden` validation
+- AWS Managed Core Rule Set
+- Managed rule action overrides to Count
+- AWS WAF vs. AWS Shield responsibilities
+- Shield Standard vs. Shield Advanced
+- Multi-AZ ALB protection with private EC2 backends
+- Private EC2 management using SSM Interface Endpoints
+
 ---
 
 ## 🗂️ Repository Structure
@@ -624,7 +678,8 @@ aws-vpc-networking-basics/
 │   ├── AWS-VPC-Endpoint-Architecture.png
 │   ├── AWS-VPC-Network-Load-Balancer-Architecture.png
 │   ├── AWS-VPC-Gateway-Load-Balancer-Architecture.png
-│   └── AWS-GWLB-Outbound-and-Return-Packet-Flow.png
+│   ├── AWS-GWLB-Outbound-and-Return-Packet-Flow.png
+│   └── AWS-WAF-and-Shield-Architecture.png
 │
 ├── docs/
 │   ├── 01-vpc.md
@@ -642,7 +697,8 @@ aws-vpc-networking-basics/
 │   ├── 13-vpc-endpoint.md
 │   ├── 14-vpc-flow-logs.md
 │   ├── 15-network-load-balancer.md
-│   └── 16-gateway-load-balancer.md
+│   ├── 16-gateway-load-balancer.md
+│   └── 17-aws-waf-and-shield.md
 │
 ├── screenshots/
 │   ├── 01-vpc-created.png
@@ -745,7 +801,52 @@ aws-vpc-networking-basics/
 │   ├── 243-gwlb_gwo_reencapsulated_packets.png
 │   ├── 244-app_ec2_outbound_https_success.png
 │   ├── 245-gwlb_return_path_verified.png
-│   └── 246-security_appliance_firewall_block_test.png
+│   ├── 246-security_appliance_firewall_block_test.png
+│   ├── 247-waf-vpc-resource-map.png
+│   ├── 248-waf-public-route-table-routes.png
+│   ├── 249-waf-private-route-table-routes.png
+│   ├── 250-waf-nat-gateway-elastic-ip.png
+│   ├── 251-waf-alb-sg-inbound-rules.png
+│   ├── 251-waf-alb-sg-outbound-rules.png
+│   ├── 252-waf-app-sg-inbound-rules.png
+│   ├── 252-waf-app-sg-outbound-rules.png
+│   ├── 253-waf-ssm-endpoint-sg-inbound-rules.png
+│   ├── 253-waf-ssm-endpoint-sg-outbound-rules.png
+│   ├── 254-waf-ec2-ssm-role-permissions.png
+│   ├── 254-waf-ec2-ssm-role-trust-relationship.png
+│   ├── 255-waf-ssm-interface-endpoint.png
+│   ├── 256-waf-ssmmessages-interface-endpoint.png
+│   ├── 257-waf-backend-a-network-configuration.png
+│   ├── 258-waf-backend-a-iam-instance-profile.png
+│   ├── 259-waf-backend-a-user-data.png
+│   ├── 260-waf-backend-a-instance-launched.png
+│   ├── 261-waf-backend-a-ssm-online.png
+│   ├── 262-waf-backend-b-network-configuration.png
+│   ├── 263-waf-backend-b-iam-instance-profile.png
+│   ├── 264-waf-backend-b-user-data.png
+│   ├── 265-waf-backend-b-instance-launched.png
+│   ├── 266-waf-backend-b-ssm-online.png
+│   ├── 267-waf-backend-a-apache-verification.png
+│   ├── 268-waf-backend-b-apache-verification.png
+│   ├── 269-waf-app-sg-final-outbound-rules.png
+│   ├── 270-waf-private-route-table-after-nat-route-removal.png
+│   ├── 271-waf-temporary-nat-gateway-deleted.png
+│   ├── 272-waf-temporary-nat-elastic-ip-released.png
+│   ├── 273-waf-alb-basic-network-configuration.png
+│   ├── 274-waf-alb-security-group-selection.png
+│   ├── 275-waf-target-group-basic-health-check-config.png
+│   ├── 276-waf-target-group-registered-backends.png
+│   ├── 277-waf-alb-http-listener-target-group.png
+│   ├── 278-waf-alb-created.png
+│   ├── 279-waf-alb-target-health.png
+│   ├── 280-waf-alb-baseline-http-test.png
+│   ├── 281-waf-protection-pack-alb-selection.png
+│   ├── 282-waf-ip-set-created.png
+│   ├── 283-waf-protection-pack-rule-review.png
+│   ├── 284-waf-protection-pack-created.png
+│   ├── 285-waf-ip-blocking-403-test.png
+│   ├── 286-waf-ip-allow-after-count-mode.png
+│   └── 287-waf-ip-block-rule-restored-to-block.png
 │
 └── README.md
 ```
@@ -890,6 +991,14 @@ Documentation:
 
 [16 — Gateway Load Balancer](docs/16-gateway-load-balancer.md)
 
+### Lab 17 — AWS WAF and Shield
+
+Protected an internet-facing Multi-AZ Application Load Balancer with a Regional AWS WAF Protection Pack. Tested a custom IP-based rule in Block and Count modes, configured the AWS Managed Core Rule Set in Count mode, and verified access to two private Apache backends. Managed the private EC2 instances through SSM interface endpoints without inbound SSH or public IPv4 addresses.
+
+Documentation:
+
+[17 — AWS WAF and Shield](docs/17-aws-waf-and-shield.md)
+
 ---
 
 ## 🌐 Network Configuration
@@ -1007,6 +1116,35 @@ Documentation:
 | Return inspection route | `10.10.2.0/24 → app_gwlb_endpoint` in `app_public_rt` |
 | Validation | GENEVE/GWI/GWO captures, HTTPS `HTTP/2 200`, return-path verification, temporary `tc` drop test |
 
+### AWS WAF and Shield Lab
+
+| Resource | Configuration |
+|---|---|
+| Region | `ap-south-1` (Mumbai) |
+| VPC | `waf-lab-vpc` — `10.30.0.0/16` |
+| Availability Zones | `ap-south-1a`, `ap-south-1b` |
+| Public Subnets | `10.30.1.0/24`, `10.30.2.0/24` |
+| Private Subnets | `10.30.11.0/24`, `10.30.12.0/24` |
+| Internet Gateway | `waf-lab-igw` |
+| Public Route Table | `waf-public-rt` — `0.0.0.0/0 → waf-lab-igw` |
+| Final Private Route Table | `waf-private-rt` — `10.30.0.0/16 → local` only |
+| Application Load Balancer | `waf-lab-alb` — internet-facing, IPv4, HTTP `:80`, public subnets A and B |
+| Target Group | `waf-backend-tg` — instance targets, HTTP `:80`, health check `/`, success code `200` |
+| Backend A | `waf-backend-a` — Ubuntu 24.04 LTS, `t3.micro`, Private Subnet A, Apache `:80` |
+| Backend B | `waf-backend-b` — Ubuntu 24.04 LTS, `t3.micro`, Private Subnet B, Apache `:80` |
+| Backend Public IPv4 | None on either backend |
+| WAF Protection Pack | `waf-networking-lab-protection` — Regional, associated with `waf-lab-alb`, default action Allow |
+| WAF IP Set | `waf-lab-ip-set` — Regional IPv4, one test client address in `/32` notation |
+| Custom WAF Rule | `waf-lab-ip-block-rule` — final action Block |
+| Managed Rule Group | `AWS-AWSManagedRulesCommonRuleSet` — individual rule actions overridden to Count |
+| SSM Interface Endpoints | `waf-ssm-endpoint` and `waf-ssmmessages-endpoint` |
+| SSM Endpoint Placement | Both endpoint services in both private subnets; four endpoint ENIs total |
+| IAM Role | `waf-ec2-ssm-role` with `AmazonSSMManagedInstanceCore` |
+| Security Groups | `waf-alb-sg`, `waf-app-sg`, `waf-ssm-endpoint-sg` |
+| WAF Validation | Block → HTTP `403`; Count → backend access restored; final action restored to Block |
+| AWS Shield | Shield Standard automatically available; Shield Advanced not subscribed to or separately configured |
+| Temporary NAT | NAT Gateway and EIP used for Apache installation, then deleted/released |
+
 ---
 
 ## 🔐 Security Group Configuration
@@ -1034,6 +1172,18 @@ Source   : 0.0.0.0/0
 These settings were used for learning and testing.
 
 For production environments, administrative access should generally be restricted to trusted source addresses or managed access mechanisms.
+
+### AWS WAF Lab Security Groups
+
+The WAF lab used a separate, more restrictive Security Group design:
+
+| Security Group | Attached to | Inbound | Final outbound |
+|---|---|---|---|
+| `waf-alb-sg` | `waf-lab-alb` | TCP `80` from `0.0.0.0/0` | TCP `80` to `waf-app-sg` |
+| `waf-app-sg` | Both private backend EC2 instances | TCP `80` from `waf-alb-sg` | TCP `443` to `waf-ssm-endpoint-sg` |
+| `waf-ssm-endpoint-sg` | SSM interface endpoint ENIs | TCP `443` from `waf-app-sg` | Default outbound rule retained |
+
+The backend Security Group has no inbound SSH rule or public inbound HTTP rule. Temporary Internet-bound TCP `80` and `443` egress rules were used only during Apache package installation and were removed afterward.
 
 ---
 
@@ -1099,6 +1249,41 @@ The private EC2 instance was registered in the Target Group, but it was unhealth
 The private subnet in this lab does not have a direct Internet Gateway route, and the configured networking does not provide a working path for the ALB health check to the private target.
 
 Therefore, the ALB cannot successfully complete its HTTP health check against the private target in this architecture.
+
+**Separate later lab:** Lab 17 builds a different, dedicated Multi-AZ ALB environment with two private EC2 targets. Both targets became Healthy, and the ALB was protected by an associated Regional AWS WAF Protection Pack. See [Lab 17 — AWS WAF and Shield](docs/17-aws-waf-and-shield.md) for that implementation. The two ALB exercises use separate lab configurations and should not be conflated.
+
+---
+
+## 🛡️ AWS WAF and Shield
+
+Lab 17 demonstrates how AWS WAF protects an internet-facing Application Load Balancer while the application servers remain in private subnets.
+
+### WAF association and rule configuration
+
+The Regional Protection Pack (`waf-networking-lab-protection`) is associated with `waf-lab-alb`. AWS WAF evaluates requests through this association; it is not a separate network appliance or an additional VPC routing hop.
+
+The lab configured:
+
+- Regional IPv4 IP set — `waf-lab-ip-set`, containing the test client's public IPv4 address in `/32` format.
+- Custom IP rule — `waf-lab-ip-block-rule`, with final action **Block**.
+- AWS Managed Core Rule Set — `AWS-AWSManagedRulesCommonRuleSet`, with individual rule actions overridden to **Count**.
+- Default WAF action — **Allow**.
+
+The custom IP rule was validated by observing HTTP `403 Forbidden` in Block mode. Changing the same rule to Count allowed the backend response to return; the rule was then restored to Block. A CRS-specific matching request was not performed, so no CRS match is claimed as tested.
+
+### Protected application architecture
+
+The internet-facing ALB (`waf-lab-alb`) spans two public subnets in `ap-south-1a` and `ap-south-1b`. Its Target Group (`waf-backend-tg`) forwards HTTP port `80` traffic to two healthy Ubuntu 24.04 LTS EC2 instances in separate private subnets.
+
+Both backends have no public IPv4 addresses and accept application HTTP only from the ALB Security Group. They are managed through Systems Manager Session Manager using the `ssm` and `ssmmessages` interface endpoints, with endpoint ENIs in both private subnets.
+
+### AWS Shield scope
+
+AWS Shield Standard is automatically available to AWS customers. Shield Advanced is a separate paid offering; it was not subscribed to or separately configured in this lab. The practical implementation and request-filtering tests were performed with AWS WAF.
+
+Architecture: [AWS WAF and Shield Lab diagram](architecture/AWS-WAF-and-Shield-Architecture.png)
+
+Full implementation: [17 — AWS WAF and Shield](docs/17-aws-waf-and-shield.md)
 
 ---
 
@@ -1259,9 +1444,9 @@ Example observed output:
 sh-5.2$ aws sts get-caller-identity
 
 {
-    "UserId": "AROAYMZ6OGEPQL3SOWYC3:i-0a476e5e6dda9b367",
-    "Account": "577267183903",
-    "Arn": "arn:aws:sts::577267183903:assumed-role/EC2-S3-VPC-Endpoint-Role/i-0a476e5e6dda9b367"
+    "UserId": "<AWS-USER-ID>:<INSTANCE-ID>",
+    "Account": "<AWS-ACCOUNT-ID>",
+    "Arn": "arn:aws:sts::<AWS-ACCOUNT-ID>:assumed-role/EC2-S3-VPC-Endpoint-Role/<SESSION-NAME>"
 }
 ```
 
@@ -1399,7 +1584,7 @@ The resulting VPC Flow Log records were then inspected in CloudWatch Logs.
 The following record is a sanitized example based on the lab output. The ENI identifier is represented by a placeholder because ENI IDs are specific to each deployment:
 
 ```text
-2 577267183903 eni-<lab-specific-id> 212.73.148.29 12.0.1.18 45819 43073 6 1 52 1790621790 1790621816 REJECT OK
+2 <AWS-ACCOUNT-ID> eni-<lab-specific-id> 192.0.2.1 12.0.1.18 45819 43073 6 1 52 1790621790 1790621816 REJECT OK
 ```
 
 Important fields from the record included:
@@ -1407,9 +1592,9 @@ Important fields from the record included:
 | Field | Observed Value |
 |---|---|
 | Version | `2` |
-| Account ID | `577267183903` |
+| Account ID | `<AWS-ACCOUNT-ID>` |
 | ENI | `eni-<lab-specific-id>` |
-| Source IP | `212.73.148.29` |
+| Source IP | `192.0.2.1` |
 | Destination IP | `12.0.1.18` |
 | Source Port | `45819` |
 | Destination Port | `43073` |
@@ -1551,7 +1736,7 @@ The Network Load Balancer lab included the following validation screenshots.
 
 ## 📖 Detailed Implementation
 
-The complete hands-on implementation is divided into 16 documentation sections.
+The complete hands-on implementation is divided into 17 documentation sections.
 
 ### 1. VPC
 
@@ -1616,6 +1801,10 @@ The complete hands-on implementation is divided into 16 documentation sections.
 ### 16. Gateway Load Balancer
 
 [Read the Gateway Load Balancer implementation →](docs/16-gateway-load-balancer.md)
+
+### 17. AWS WAF and Shield
+
+[Read the AWS WAF and Shield implementation →](docs/17-aws-waf-and-shield.md)
 
 ---
 
@@ -1693,6 +1882,21 @@ The NLB lab was validated by:
 - Verifying the NLB listener on TCP port `80`
 - Accessing the NLB DNS endpoint
 - Confirming backend responses through the NLB
+
+### AWS WAF and Shield Validation
+
+The WAF lab was validated by:
+
+- Confirming both private EC2 instances were Online in Systems Manager.
+- Verifying Apache was active on both backend instances.
+- Confirming both Target Group targets were Healthy.
+- Accessing both backend responses through the same ALB DNS endpoint.
+- Confirming the custom IP rule returned HTTP `403 Forbidden` in Block mode.
+- Changing the custom IP rule to Count and confirming that a backend page returned.
+- Restoring the custom IP rule to Block.
+- Confirming the temporary NAT Gateway was deleted and its Elastic IP released.
+
+The AWS Managed Core Rule Set was configured with individual rule actions overridden to Count, but no dedicated CRS matching request was performed.
 
 ### Gateway Load Balancer Validation
 
@@ -1853,6 +2057,26 @@ Route / Security Configuration
 
 during troubleshooting.
 
+### 11. AWS WAF and an ALB perform different jobs
+
+The ALB provides the application entry point and forwards allowed requests to healthy targets. AWS WAF evaluates web requests through its association with the ALB. WAF is not a separately deployed network appliance or a route-table hop.
+
+### 12. Count and Block are different WAF actions
+
+Block terminates a matching request; Count records the match without blocking it by that rule. The lab demonstrated this difference by observing HTTP `403` in Block mode and a backend response in Count mode.
+
+### 13. Private backends do not need public IP addresses
+
+The WAF lab placed both Apache backends in private subnets and allowed application HTTP only from the ALB Security Group. Session Manager access was provided through private SSM interface endpoints rather than inbound SSH.
+
+### 14. Temporary provisioning access should be removed
+
+The WAF lab used a NAT Gateway and temporary Internet-bound egress rules only to install Apache. Those resources and rules were removed after installation, leaving the private route table with the VPC local route only.
+
+### 15. AWS WAF and AWS Shield are complementary, not interchangeable
+
+AWS WAF evaluates configured web request rules. Shield Standard provides baseline DDoS protection and is automatically available; Shield Advanced is a separate paid offering and was not configured in this lab.
+
 ---
 
 ## 🧠 Key Concepts Learned
@@ -1900,6 +2124,15 @@ Through this project, I gained hands-on experience with:
 - Load balancing across multiple EC2 instances
 - ALB DNS names
 - Backend response validation
+- AWS WAF Protection Packs (web ACLs)
+- Regional WAF scope and ALB association
+- WAF IP sets and IPv4 `/32` matching
+- Custom WAF rules and rule priorities
+- WAF Block and Count actions
+- HTTP `403 Forbidden` request blocking
+- AWS Managed Core Rule Set
+- AWS WAF vs. AWS Shield
+- Shield Standard vs. Shield Advanced
 - Network Load Balancers
 - Layer 4 load balancing
 - TCP listeners
@@ -2031,6 +2264,8 @@ Resources created throughout this project include:
 - Security Groups
 - Target Group
 - Application Load Balancer
+- AWS WAF Protection Pack (web ACL)
+- AWS WAF IP set
 - Network Load Balancer
 - NLB Target Group
 - NLB backend EC2 instances
@@ -2062,6 +2297,13 @@ Resources created throughout this project include:
 - Four SSM interface endpoints created for the GWLB lab
 - Application and security appliance EC2 instances
 - IAM roles and security groups created for the GWLB lab
+- Dedicated WAF lab VPC and its public and private subnets
+- WAF lab Internet Gateway and public/private route tables
+- WAF-protected Application Load Balancer and Target Group
+- Two private WAF backend EC2 instances
+- SSM and SSMMessages interface endpoints and their endpoint ENIs
+- IAM instance role and instance profile used by the WAF backend instances
+- WAF lab Security Groups for the ALB, backend instances, and SSM endpoints
 
 NAT Gateway, public IPv4 resources, EC2 instances, Transit Gateway resources, GWLB, GWLBe, interface endpoints, and other running AWS resources can incur charges, so temporary lab resources should not be left running unnecessarily.
 
@@ -2092,6 +2334,8 @@ The VPC Endpoint configuration is also intended for learning and demonstration p
 The VPC Flow Logs configuration is also intended for learning and demonstration purposes. The lab sends VPC Flow Log records to CloudWatch Logs using an IAM role and policy configured for the Flow Logs service.
 
 The Gateway Load Balancer configuration is also a learning lab. It uses two dedicated VPCs in one Availability Zone, one Linux appliance, a GWLBe, and a PrivateLink endpoint service. The appliance's `gwlbtun` and `tc` rules demonstrate GENEVE decapsulation, packet pass-through, and a temporary packet-drop policy; this should not be treated as a production firewall or a highly available multi-AZ design.
+
+The AWS WAF and Shield lab is also an educational implementation. It uses an HTTP-only internet-facing ALB protected by a Regional WAF Protection Pack, two private EC2 backends, and private SSM interface endpoints. HTTPS/TLS, ACM certificates, custom DNS, and full WAF logging were outside the lab scope. The Core Rule Set was configured with individual rule actions overridden to Count, but no dedicated CRS matching request was performed. AWS Shield Advanced was not subscribed to or separately configured; the lab's practical request-filtering tests used AWS WAF.
 
 The private EC2 in the VPC Endpoint lab was intentionally configured without a NAT Gateway route. S3 access succeeded through the S3 Gateway Endpoint, while the general Internet connectivity test timed out.
 

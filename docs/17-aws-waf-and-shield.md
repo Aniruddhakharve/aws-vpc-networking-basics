@@ -11,29 +11,34 @@ The AWS Console used the newer **Protection packs (web ACLs)** experience. Follo
 ### Lab flow
 
 ```text
-Client on the Internet
-        |
-        | HTTP :80
-        v
-AWS WAF Protection Pack (web ACL)
-        |
-        | Request allowed by WAF
-        v
-Internet-facing Application Load Balancer
-        |
-        | Listener HTTP :80
-        v
-Target Group: waf-backend-tg
-        |
-        +---------------------------+
-        |                           |
-        v                           v
+Internet Client
+      |
+      v
+Public Internet
+      |
+      v
+Internet Gateway (waf-lab-igw)
+      |
+      v
+Internet-facing ALB (waf-lab-alb)
+      |
+      | HTTP :80 - Allowed requests
+      v
+Target Group (waf-backend-tg)
+      |
+      +---------------------------+
+      |                           |
+      v                           v
 waf-backend-a                 waf-backend-b
 Private Subnet A              Private Subnet B
 Apache :80                    Apache :80
 ```
 
-The WAF protection pack is associated with the ALB. AWS WAF is not a separately deployed network appliance or an additional subnet/network hop; the flow above represents logical request inspection. The backend EC2 instances have no public IPv4 addresses and accept application HTTP traffic only from the ALB Security Group.
+**AWS WAF association:** The Regional Protection Pack (`waf-networking-lab-protection`) is associated with `waf-lab-alb`. It evaluates incoming web requests and determines whether they should be allowed, counted, or blocked. WAF is not a separately deployed network appliance or an additional network hop.
+
+Requests matching the custom blocking rule receive HTTP `403 Forbidden` and are not forwarded to the backend targets.
+
+The backend EC2 instances have no public IPv4 addresses and accept application HTTP traffic only from the ALB Security Group.
 
 ---
 
@@ -80,7 +85,7 @@ We created the regional IPv4 IP set `waf-lab-ip-set` and added the test client's
 
 ### What is the AWS Managed Core Rule Set?
 
-The AWS Managed Rules **Core rule set (CRS)** is a managed group of rules maintained by AWS to detect common web request threats and suspicious patterns. We added this group in **Count** mode so its matches could be observed without the CRS rules blocking requests during this lab.
+The AWS Managed Rules **Core rule set (CRS)** is a managed group of rules maintained by AWS to detect common web request threats and suspicious patterns. We configured its individual rule actions to **Count**, so matching requests would be counted rather than blocked by those rules. A dedicated CRS matching request was not performed in this lab.
 
 The IP-based custom rule was kept separate and used **Block** for the main negative test.
 
@@ -160,7 +165,7 @@ AWS WAF helps filter requests before they reach the application. The ALB continu
 | **AWS WAF Protection pack (web ACL)** | Evaluates web requests using configured rules | Protects the ALB from requests that match configured rules |
 | **AWS Shield** | Managed DDoS protection with Standard and Advanced tiers | Shield Standard is automatically available to AWS customers; this lab did not subscribe to Shield Advanced or configure its additional resource protections |
 | **WAF IP set** | Stores reusable IP addresses or CIDR ranges | Supplies the source-IP match list for our custom blocking rule |
-| **AWS Managed Core Rule Set** | Provides AWS-maintained rules for common web request threats | Demonstrates managed rule evaluation in Count mode |
+| **AWS Managed Core Rule Set** | Provides AWS-maintained rules for common web request threats | Configured with individual rule actions overridden to Count; no dedicated CRS match test was performed |
 
 
 ### AWS WAF vs. AWS Shield — important distinction
@@ -179,52 +184,100 @@ For current tier details, see the [AWS Shield Standard overview](https://docs.aw
 
 ## 4. 🏗️ Lab Architecture
 
-### Architecture diagram — to be added after documentation approval
+### Complete Infrastructure Architecture
 
-> **Architecture image placeholder:** `architecture/AWS-WAF-and-Shield-Architecture.png` will be added after this document is reviewed and approved. The diagram will show the VPC, four subnets, IGW, public and private route tables, ALB, WAF association, target group, both private backends, SSM interface endpoints, and the temporary NAT path used only during package installation.
+The following architecture diagram represents the completed AWS WAF and Shield lab infrastructure in the Mumbai Region (`ap-south-1`).
 
-### Main request path
+It illustrates the complete VPC architecture, Multi-AZ deployment, public and private subnets, routing configuration, Application Load Balancer, AWS WAF association, private EC2 backends, Security Groups, and Systems Manager interface endpoints.
 
-```text
-Internet
-   |
-   | HTTP :80
-   v
-AWS WAF Protection Pack
-   |
-   | Allow / Count / Block evaluation
-   v
-waf-lab-alb (internet-facing)
-   |
-   | HTTP :80
-   v
-waf-backend-tg
-   |
-   +------------------------+
-   |                        |
-   v                        v
-waf-backend-a           waf-backend-b
-10.30.11.0/24           10.30.12.0/24
-Apache :80              Apache :80
-```
+![AWS WAF and Shield Lab - Complete Infrastructure Architecture](../architecture/AWS-WAF-and-Shield-Architecture.png)
 
-### Management path
+*Figure 1: Complete AWS WAF and Shield Lab Infrastructure Architecture – ap-south-1 (Mumbai).*
+
+### 4.1 Main Application Request Flow
+
+The application request follows this logical path:
+
+1. An Internet client sends an HTTP request to the public endpoint.
+2. The request reaches the VPC through the Internet Gateway (`waf-lab-igw`) using public subnet routing.
+3. AWS WAF evaluates the request through its Regional Protection Pack associated with `waf-lab-alb`.
+4. If the request is allowed, the ALB HTTP listener forwards it to `waf-backend-tg`.
+5. The Target Group selects a healthy backend instance.
+6. The selected private EC2 instance processes the request using Apache HTTP Server on TCP port 80.
+
+**Important:** AWS WAF is associated with the ALB. It performs logical web request inspection and is not a separately deployed network appliance, subnet component, or additional network hop.
+
+### 4.2 WAF Request Evaluation
+
+The lab demonstrates two different WAF rule behaviours:
+
+| WAF configuration | Expected behaviour |
+|---|---|
+| Custom IP rule – Block | Matching client receives HTTP 403 Forbidden |
+| Custom IP rule – Count | Request is evaluated but not blocked by this rule |
+| AWS Managed Core Rule Set – Count | Matching requests are counted without blocking by these overridden rules |
+
+The custom IP rule was temporarily changed to Count during testing to verify backend accessibility and was restored to Block afterward.
+
+### 4.3 Private EC2 Management Flow
+
+The two private EC2 instances are managed through AWS Systems Manager Session Manager.
 
 ```text
 Administrator
-    |
-    v
+      |
+      v
 AWS Systems Manager / Session Manager
-    |
-    v
-SSM service endpoints in the VPC
-    |
-    | HTTPS :443
-    v
-Private EC2 instances
+      |
+      | Management through Systems Manager
+      v
+Private EC2 Instances
+
+Backend A SSM Agent ── HTTPS :443 ──> SSM Interface Endpoints
+
+Backend B SSM Agent ── HTTPS :443 ──> SSM Interface Endpoints
 ```
 
-The SSM Agent initiates outbound communication. We did not open SSH inbound access to the backend instances.
+The lab uses two interface VPC endpoints:
+
+- `waf-ssm-endpoint` – `com.amazonaws.ap-south-1.ssm`
+- `waf-ssmmessages-endpoint` – `com.amazonaws.ap-south-1.ssmmessages`
+
+Both endpoint services have network interfaces in Private Subnet A and Private Subnet B, providing four endpoint ENIs across the two Availability Zones.
+
+The SSM Agent initiates outbound HTTPS TCP 443 communication to the private endpoint ENIs. Private DNS is enabled, and communication uses the VPC local route.
+
+No inbound SSH access, public IPv4 address, or general Internet route is required for this configured SSM communication path.
+
+### 4.4 Network Routing and Security
+
+The lab uses separate route tables for public and private subnet groups.
+
+| Route table | Associated subnets | Final default route |
+|---|---|---|
+| `waf-public-rt` | Public Subnet A and B | `0.0.0.0/0` → `waf-lab-igw` |
+| `waf-private-rt` | Private Subnet A and B | No default Internet route; VPC local route only |
+
+The Security Groups enforce resource-level traffic restrictions:
+
+- `waf-alb-sg` allows public HTTP access to the ALB.
+- `waf-app-sg` permits application HTTP traffic only from `waf-alb-sg`.
+- `waf-ssm-endpoint-sg` permits HTTPS TCP 443 from `waf-app-sg` to the SSM interface endpoint ENIs.
+
+Route tables are associated with subnets, while Security Groups are attached to resources and their network interfaces. Neither is a physical packet-forwarding appliance.
+
+### 4.5 Temporary NAT Gateway Provisioning
+
+A NAT Gateway and Elastic IP were temporarily used to provide Internet access to the private instances during Apache package installation.
+
+After Apache installation and verification:
+
+- The temporary NAT Gateway was deleted.
+- Its Elastic IP was released.
+- The private route table's NAT default route was removed.
+- Temporary unrestricted outbound HTTP and HTTPS Security Group rules were removed.
+
+**Final state:** The private route table contains only the VPC local route. The NAT Gateway is not part of the final deployed architecture.
 
 ---
 
@@ -783,7 +836,7 @@ The following steps record the AWS Console flow observed during this lab. AWS ma
    - Select **Build your own pack from all of the protections AWS WAF offers** (the “You build it” option).
 4. **Name and describe**
    - Name: `waf-networking-lab-protection`
-   - Description: `AWS WAF protection for the WAF networking lab Application Load Balancer. Includes custom IP blocking and AWS Core Rule Set testing in Count mode.`
+   - Description: `AWS WAF protection for the WAF networking lab Application Load Balancer. Includes custom IP blocking and AWS Core Rule Set configured in Count mode.`
 5. **Customize protection pack (web ACL)**
    - Leave the CloudWatch Logs log group empty; full WAF logging was not enabled in this lab.
    - Leave **Include in cross-Region analytics** unchecked.
@@ -1242,7 +1295,7 @@ The most important validation was the direct WAF behavior test:
 
 The lab also verified SSM management of both private backends, Apache service operation, healthy ALB targets, and successful responses from both backend instances through the ALB.
 
-**Architecture image:** intentionally pending review and approval. Add `architecture/AWS-WAF-and-Shield-Architecture.png` and replace the placeholder in Section 4 after the documentation is approved.
+**Architecture image:** The completed infrastructure architecture diagram is available at `architecture/AWS-WAF-and-Shield-Architecture.png` and is embedded in Section 4.
 
 ---
 
@@ -1362,4 +1415,4 @@ The screenshot numbers continue from the repository's existing screenshot sequen
 - The console showed the Protection Pack's default action as Allow after creation; the creation wizard did not expose that setting in the view used during this run.
 - CRS was configured with individual rule actions overridden to Count, but no dedicated CRS matching request was executed during the recorded test sequence.
 - Sampled request settings and full WAF logging were not fully verified as enabled. Full logging was left unconfigured in the creation workflow.
-- The architecture diagram and root README update are separate follow-up tasks and are not included in this document draft.
+- The complete infrastructure architecture diagram is included in Section 4 and referenced in the root README.md.
